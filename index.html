@@ -169,9 +169,14 @@ nav#tabbar button.on{color:var(--accent-deep);font-weight:700}
 .seg button.on{background:var(--card);color:var(--ink);font-weight:700;box-shadow:var(--shadow)}
 .pick-row{display:flex;align-items:center;gap:11px;padding:12px 6px;border-bottom:1px dashed var(--line);cursor:pointer;width:100%;background:transparent;text-align:left;border-radius:0}
 .pick-row:last-child{border-bottom:none}
-.stepper{display:inline-flex;align-items:center;gap:4px;background:var(--line2);border-radius:999px;padding:3px}
-.stepper button{width:30px;height:30px;border-radius:50%;background:var(--card);font-size:16px;padding:0;display:grid;place-items:center}
-.stepper .n{min-width:26px;text-align:center;font-weight:700}
+.stepper{display:inline-flex;align-items:center;gap:4px;background:var(--line2);border-radius:999px;padding:3px;flex:none}
+.stepper button{width:34px;height:34px;border-radius:50%;background:var(--card);font-size:18px;padding:0;display:grid;place-items:center;color:var(--accent);font-weight:700}
+.stepper button:disabled{opacity:.35}
+.stepper input{width:46px;height:34px;border:none;background:transparent;text-align:center;font-size:16px;font-weight:700;color:var(--ink);padding:0;-moz-appearance:textfield;appearance:textfield}
+.stepper input::-webkit-outer-spin-button,.stepper input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.stepper input:focus{outline:none}
+.assign-row{display:flex;align-items:center;gap:11px;padding:12px 6px;border-bottom:1px dashed var(--line)}
+.assign-row:last-child{border-bottom:none}
 /* 统计 */
 .stat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
 .stat-box{border:1px solid var(--line);border-radius:16px;padding:15px;text-align:center;background:var(--card2)}
@@ -248,7 +253,7 @@ nav#tabbar button.on{color:var(--accent-deep);font-weight:700}
       </div>
       <div class="card">
         <h2>礼物池</h2>
-        <p class="hint">拖住礼物卡片（或 ⠿）拖到下面的人身上分一份；也可以点「分给…」点选分配。</p>
+        <p class="hint">拖住礼物卡片（或 ⠿）拖到下面的人身上分一份；也可以点「分给…」直接输入每人的份数。</p>
         <div id="giftPool" class="mt"></div>
       </div>
       <div class="card">
@@ -301,7 +306,7 @@ nav#tabbar button.on{color:var(--accent-deep);font-weight:700}
 <button id="backToTop" aria-label="回到顶部">↑</button>
 
 <script>
-const BUILD_VERSION="20261215.0410";
+const BUILD_VERSION="20261215.0500";
 let updateShown=false;
 async function checkForUpdate(){try{
   const r=await fetch("version.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;
@@ -519,7 +524,7 @@ function renderGifts(){
         ${rem>0?`<span class="badge small">剩 ${rem} 未分配</span>`:'<span class="badge done">已分完</span>'}</div>
       <div class="gmeta">共 ${g.qty} 件 · 已分 ${asg}${g.price?" · 单价 ¥"+g.price:""}${who?"<br>给了："+who:""}${g.note?"<br>"+esc(g.note):""}</div>
       <div class="gacts">
-        <button class="small primary" data-assign="${g.id}" ${rem<=0?"disabled style='opacity:.4'":""}>分给…</button>
+        <button class="small primary" data-assign="${g.id}">分给…</button>
         <button class="small ghost" data-editgift="${g.id}">编辑</button>
         <button class="small danger" data-delgift="${g.id}">删除</button>
       </div></div>`;
@@ -637,26 +642,63 @@ function assignSheet(giftId){
   const g=data.gifts.find(x=>x.id===giftId),trip=curTrip();
   if(!g||!trip)return;
   const people=sortedPeople(trip.peopleIds.map(personById).filter(Boolean));
+  const draft={};
+  people.forEach(p=>{const a=g.assignments.find(x=>x.personId===p.id);draft[p.id]=a?a.count:0;});
   openSheet(`<h3>「${esc(g.name)}」分给谁？</h3>
-    <p class="hint">还剩 ${remaining(g)} 件未分配。点人分一份，可连续点。</p>
-    <div class="mt">${people.length?people.map(p=>{
-      const a=g.assignments.find(x=>x.personId===p.id);
-      return `<button class="pick-row" data-pick="${p.id}">
+    <p class="hint" id="assignHint"></p>
+    <div class="mt">${people.length?people.map(p=>`
+      <div class="assign-row">
         <span class="avatar ${p.size}" style="width:38px;height:38px;font-size:16px">${esc(p.name.slice(0,1))}</span>
-        <span style="flex:1"><b>${esc(p.name)}</b> ${sizeBadge(p)}<br><span class="hint">${a?"已分到 "+a.count+" 件":"还没分到"}</span></span>
-        <span class="badge small">＋一份</span></button>`;
-    }).join(""):'<p class="hint">这次行程还没选人。</p>'}</div>
-    <button class="ghost mt" style="width:100%" onclick="closeSheet()">完成</button>`);
-  document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=async()=>{
-    await act("assign gift",d=>{
-      const gg=d.gifts.find(x=>x.id===giftId);if(!gg||remaining(gg)<=0)return null;
-      const a=gg.assignments.find(x=>x.personId===b.dataset.pick);
-      if(a)a.count++;else gg.assignments.push({personId:b.dataset.pick,count:1});
-      return d;
+        <span style="flex:1;min-width:0"><b>${esc(p.name)}</b> ${sizeBadge(p)}<br><span class="hint" data-sub="${p.id}"></span></span>
+        <span class="stepper">
+          <button data-dec="${p.id}" aria-label="减少">−</button>
+          <input data-count="${p.id}" type="number" min="0" inputmode="numeric" pattern="[0-9]*" value="${draft[p.id]}" aria-label="${esc(p.name)}的份数">
+          <button data-inc="${p.id}" aria-label="增加">＋</button>
+        </span>
+      </div>`).join(""):'<p class="hint">这次行程还没选人。</p>'}</div>
+    <button class="primary mt" id="assignDone" style="width:100%">保存分配</button>`);
+  const totalDraft=()=>Object.values(draft).reduce((s,n)=>s+n,0);
+  const refresh=()=>{
+    const rem=g.qty-totalDraft();
+    $("assignHint").innerHTML=`共 ${g.qty} 件 · 已分 ${totalDraft()} 件 · 还剩 <b>${rem}</b> 件未分配。直接输入每人的份数。`;
+    people.forEach(p=>{
+      const sub=document.querySelector(`[data-sub="${p.id}"]`);
+      if(sub)sub.textContent=draft[p.id]>0?`分到 ${draft[p.id]} 件`:"还没分到";
+      const inp=document.querySelector(`[data-count="${p.id}"]`);
+      if(inp&&document.activeElement!==inp)inp.value=draft[p.id];
+      const dec=document.querySelector(`[data-dec="${p.id}"]`);
+      const inc=document.querySelector(`[data-inc="${p.id}"]`);
+      if(dec)dec.disabled=draft[p.id]<=0;
+      if(inc)inc.disabled=rem<=0;
     });
-    const gg=data.gifts.find(x=>x.id===giftId);
-    if(gg&&remaining(gg)>0)assignSheet(giftId);else{closeSheet();toast("分完了 ✓");}
+  };
+  const setCount=(pid,val,fromInput)=>{
+    const others=totalDraft()-(draft[pid]||0);
+    const max=Math.max(0,g.qty-others);
+    let n=parseInt(val,10);
+    if(isNaN(n))n=0;
+    if(n>max){n=max;toast(`最多还能分 ${max} 件给${(personById(pid)||{}).name||"他"}`);}
+    if(n<0)n=0;
+    draft[pid]=n;
+    if(fromInput){const inp=document.querySelector(`[data-count="${pid}"]`);if(inp&&String(n)!==inp.value)inp.value=n;}
+    refresh();
+  };
+  document.querySelectorAll("[data-inc]").forEach(b=>b.onclick=()=>setCount(b.dataset.inc,(draft[b.dataset.inc]||0)+1));
+  document.querySelectorAll("[data-dec]").forEach(b=>b.onclick=()=>setCount(b.dataset.dec,(draft[b.dataset.dec]||0)-1));
+  document.querySelectorAll("[data-count]").forEach(inp=>{
+    inp.addEventListener("input",()=>{if(inp.value==="")return;setCount(inp.dataset.count,inp.value,true);});
+    inp.addEventListener("blur",()=>{if(inp.value==="")setCount(inp.dataset.count,0,true);refresh();});
+    inp.addEventListener("focus",()=>inp.select());
   });
+  refresh();
+  $("assignDone").onclick=async()=>{
+    await act("assign gift",d=>{
+      const gg=d.gifts.find(x=>x.id===giftId);if(!gg)return null;
+      gg.assignments=Object.entries(draft).filter(([,n])=>n>0).map(([personId,count])=>({personId,count}));
+      return d;
+    },"分配保存好了");
+    closeSheet();
+  };
 }
 
 /* ---------- sheets: person / gift / trip ---------- */

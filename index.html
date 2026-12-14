@@ -86,6 +86,19 @@ button{white-space:nowrap}
 .badge.small{background:var(--accent-soft);color:var(--accent)}
 .badge.done{background:var(--green-soft);color:var(--green)}
 .badge.group{background:var(--line2);color:var(--ink2);font-weight:500}
+.badge.pin{background:var(--gold-soft);color:var(--gold)}
+.person-drag{flex:none;width:30px;min-height:44px;margin:-4px -6px 0 -8px;display:grid;place-items:center;
+  color:var(--muted);font-size:17px;cursor:grab;touch-action:none;border-radius:10px}
+.person-drag:hover,.person-drag:focus-visible{color:var(--accent);background:var(--accent-soft)}
+.person-drag:active{cursor:grabbing}
+.person.dragging{transition:none;position:relative;z-index:5;background:var(--card);
+  border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.person.shift{transition:transform .18s ease}
+body.dragging-active{user-select:none;-webkit-user-select:none;cursor:grabbing;overscroll-behavior:none}
+.pin-btn{flex:none;padding:5px 11px;font-size:12.5px;border-radius:999px;background:var(--line2);color:var(--ink2);white-space:nowrap}
+.pin-btn.on{background:var(--gold-soft);color:var(--gold);font-weight:600}
+.group-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.group-chips button{padding:5px 12px;font-size:12.5px;border-radius:999px;background:var(--line2);color:var(--ink2);white-space:nowrap}
 /* 推荐份数 */
 .reco{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
 .reco .box{border-radius:16px;padding:16px;text-align:center;border:1px solid var(--line)}
@@ -279,7 +292,7 @@ nav#tabbar button.on{color:var(--accent-deep);font-weight:700}
           <button class="primary mt" id="seedBtn" style="width:100%">导入示例名单（14 人）</button>
         </div>
       </div>
-      <div class="card"><h2>所有人</h2><p class="hint">点人可改名字、分组、大小份、喜好忌口，并看历史送礼记录。</p><div id="peopleList"></div></div>
+      <div class="card"><h2>所有人</h2><p class="hint">拖 ⠿ 调整顺序，置顶的人排最前；点人可改名字、分组、大小份、喜好忌口，并看历史送礼记录。</p><div id="peopleList"></div></div>
     </section>
 
     <!-- 统计 -->
@@ -306,7 +319,7 @@ nav#tabbar button.on{color:var(--accent-deep);font-weight:700}
 <button id="backToTop" aria-label="回到顶部">↑</button>
 
 <script>
-const BUILD_VERSION="20261215.0500";
+const BUILD_VERSION="20261215.0600";
 let updateShown=false;
 async function checkForUpdate(){try{
   const r=await fetch("version.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;
@@ -346,7 +359,15 @@ function normalize(d){
   if(!Array.isArray(d.people))d.people=[];
   if(!Array.isArray(d.trips))d.trips=[];
   if(!Array.isArray(d.gifts))d.gifts=[];
-  d.people.forEach(p=>{if(p.size!=="big")p.size="small";if(!p.group)p.group="其他";});
+  d.people.forEach(p=>{if(p.size!=="big")p.size="small";if(!p.group)p.group="其他";p.pinned=!!p.pinned;});
+  // order 向后兼容：缺失的按旧顺序（分组→大小份→创建时间）补齐，排在已有 order 之后
+  const legacy=[...d.people].sort((a,b)=>{
+    const ga=GROUPS.indexOf(a.group),gb=GROUPS.indexOf(b.group);
+    if(ga!==gb)return ga-gb;
+    if(a.size!==b.size)return a.size==="big"?-1:1;
+    return (a.createdAt||0)-(b.createdAt||0);});
+  let nextOrder=d.people.reduce((m,p)=>typeof p.order==="number"?Math.max(m,p.order+1):m,0);
+  legacy.forEach(p=>{if(typeof p.order!=="number")p.order=nextOrder++;});
   d.trips.forEach(t=>{if(!Array.isArray(t.peopleIds))t.peopleIds=[];if(!t.given||typeof t.given!=="object")t.given={};});
   d.gifts.forEach(g=>{if(!Array.isArray(g.assignments))g.assignments=[];g.qty=Math.max(1,g.qty|0||1);});
   if(!d.currentTripId||!d.trips.some(t=>t.id===d.currentTripId))d.currentTripId=d.trips.length?d.trips[d.trips.length-1].id:null;
@@ -408,12 +429,14 @@ function historyForPerson(personId){
   return out.reverse();
 }
 function sortedPeople(list){
+  // 全局顺序：置顶在最前（置顶内部按 order），其余按 order
   return [...list].sort((a,b)=>{
-    const ga=GROUPS.indexOf(a.group),gb=GROUPS.indexOf(b.group);
-    if(ga!==gb)return ga-gb;
-    if(a.size!==b.size)return a.size==="big"?-1:1;
+    if(!!a.pinned!==!!b.pinned)return a.pinned?-1:1;
+    const oa=typeof a.order==="number"?a.order:1e9,ob=typeof b.order==="number"?b.order:1e9;
+    if(oa!==ob)return oa-ob;
     return (a.createdAt||0)-(b.createdAt||0);});
 }
+function pinBadge(p){return p.pinned?' <span class="badge pin">📌 置顶</span>':"";}
 function sizeBadge(p){return p.size==="big"?'<span class="badge big">大份</span>':'<span class="badge small">小份</span>';}
 
 /* ---------- pages / tabbar ---------- */
@@ -437,7 +460,7 @@ let swipe=null;
 document.addEventListener("touchstart",e=>{
   if($("sheetWrap").classList.contains("open"))return;
   const t=e.touches[0];
-  if(e.target.closest("input,select,textarea,button,.gift-card,#tabbar,#sheet")){swipe=null;return;}
+  if(e.target.closest("input,select,textarea,button,.gift-card,.person-drag,#tabbar,#sheet")){swipe=null;return;}
   swipe={x:t.clientX,y:t.clientY};
 },{passive:true});
 document.addEventListener("touchend",e=>{
@@ -493,7 +516,7 @@ function renderTrip(){
       <button class="check ${given?"on":""}" data-given="${p.id}" title="已送出">✓</button>
       <div class="avatar ${p.size}">${esc(p.name.slice(0,1))}</div>
       <div class="main">
-        <div class="name">${esc(p.name)} ${sizeBadge(p)} <span class="badge group">${esc(p.group)}</span>${given?' <span class="badge done">已送</span>':""}</div>
+        <div class="name">${esc(p.name)} ${sizeBadge(p)}${pinBadge(p)} <span class="badge group">${esc(p.group)}</span>${given?' <span class="badge done">已送</span>':""}</div>
         ${p.note?`<div class="note">${esc(p.note)}</div>`:""}
         ${items.length?`<div class="gifts">${items.map(({gift,count})=>`<span class="gchip">${esc(gift.name)}${count>1?" ×"+count:""}<button data-unassign="${gift.id}:${p.id}" title="撤回一份">−</button></span>`).join("")}</div>`
           :'<div class="empty-gift">还没分到礼物</div>'}
@@ -534,7 +557,7 @@ function renderGifts(){
     const items=giftsForPerson(trip.id,p.id),n=items.reduce((s,x)=>s+x.count,0);
     return `<div class="person drop-target" data-drop="${p.id}" style="border:1px solid transparent;padding-left:8px;padding-right:8px">
       <div class="avatar ${p.size}">${esc(p.name.slice(0,1))}</div>
-      <div class="main"><div class="name">${esc(p.name)} ${sizeBadge(p)}</div>
+      <div class="main"><div class="name">${esc(p.name)} ${sizeBadge(p)}${pinBadge(p)}</div>
       <div class="note">${items.length?items.map(({gift,count})=>esc(gift.name)+(count>1?"×"+count:"")).join("、"):"还没收到"} · 共 ${n} 件</div></div>
     </div>`;
   }).join(""):'<p class="hint mt">这次行程还没选人，先去「行程」页选人。</p>';
@@ -551,21 +574,110 @@ function renderPeople(){
   $("seedBox").classList.toggle("hidden",data.people.length>0);
   const list=$("peopleList");
   if(!data.people.length){list.innerHTML='<p class="hint mt">还没有人，在上面添加或导入示例名单。</p>';return;}
-  let html="";
-  GROUPS.forEach(gr=>{
-    const ps=sortedPeople(data.people.filter(p=>p.group===gr));
-    if(!ps.length)return;
-    html+=`<div class="group-title">${gr}</div>`+ps.map(p=>{
-      const hist=historyForPerson(p.id);
-      return `<div class="person selectable" data-person="${p.id}">
-        <div class="avatar ${p.size}">${esc(p.name.slice(0,1))}</div>
-        <div class="main"><div class="name">${esc(p.name)} ${sizeBadge(p)}</div>
-        <div class="note">${p.note?esc(p.note)+" · ":""}${hist.length?`送过 ${hist.length} 次`:"还没送过"}</div></div>
-        <span style="color:var(--muted);font-size:18px">›</span></div>`;
-    }).join("");
+  list.innerHTML=sortedPeople(data.people).map(p=>{
+    const hist=historyForPerson(p.id);
+    return `<div class="person selectable" data-person="${p.id}">
+      <div class="person-drag" tabindex="0" role="button" aria-label="拖动排序（或用上下方向键）" title="按住上下拖动排序">⠿</div>
+      <div class="avatar ${p.size}">${esc(p.name.slice(0,1))}</div>
+      <div class="main"><div class="name">${esc(p.name)} ${sizeBadge(p)}${pinBadge(p)} <span class="badge group">${esc(p.group)}</span></div>
+      <div class="note">${p.note?esc(p.note)+" · ":""}${hist.length?`送过 ${hist.length} 次`:"还没送过"}</div></div>
+      <button class="pin-btn ${p.pinned?"on":""}" data-pin="${p.id}" title="${p.pinned?"取消置顶":"置顶"}">${p.pinned?"📌 已置顶":"置顶"}</button>
+      <span style="color:var(--muted);font-size:18px">›</span></div>`;
+  }).join("");
+  list.querySelectorAll("[data-person]").forEach(el=>el.onclick=e=>{
+    if(e.target.closest(".person-drag,[data-pin]"))return;
+    personSheet(el.dataset.person);
   });
-  list.innerHTML=html;
-  document.querySelectorAll("[data-person]").forEach(el=>el.onclick=()=>personSheet(el.dataset.person));
+  list.querySelectorAll("[data-pin]").forEach(b=>b.onclick=()=>{
+    const p=personById(b.dataset.pin);if(!p)return;
+    act("toggle pin",d=>{const pp=d.people.find(x=>x.id===p.id);if(!pp)return null;
+      pp.pinned=!pp.pinned;return d;},p.pinned?`已取消置顶 ${p.name}`:`已置顶 ${p.name}`);
+  });
+  bindPeopleDrag(list);
+}
+/* 人物拖拽排序：置顶区内、普通区内分别拖（跨区靠置顶按钮） */
+let peopleDrag=null;
+function bindPeopleDrag(list){
+  list.querySelectorAll(".person-drag").forEach(handle=>{
+    handle.addEventListener("pointerdown",e=>{
+      if(peopleDrag)return;
+      const row=handle.closest("[data-person]");if(!row)return;
+      const rows=[...list.querySelectorAll("[data-person]")];
+      if(rows.length<2)return;
+      e.preventDefault();
+      const rects=rows.map(el=>{const r=el.getBoundingClientRect();return{top:r.top,height:r.height};});
+      const from=rows.indexOf(row);
+      const pinnedCount=rows.filter(el=>{const p=personById(el.dataset.person);return p&&p.pinned;}).length;
+      const fromPinned=from<pinnedCount;
+      peopleDrag={pointerId:e.pointerId,row,rows,rects,from,target:from,startY:e.clientY,active:false,
+        lo:fromPinned?0:pinnedCount,hi:fromPinned?pinnedCount-1:rows.length-1};
+      try{handle.setPointerCapture(e.pointerId);}catch(_){}
+    });
+    handle.addEventListener("keydown",e=>{
+      if(e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;
+      e.preventDefault();
+      const row=handle.closest("[data-person]");if(!row)return;
+      movePerson(row.dataset.person,e.key==="ArrowUp"?-1:1);
+    });
+  });
+  list.addEventListener("pointermove",e=>{
+    const d=peopleDrag;
+    if(!d||e.pointerId!==d.pointerId)return;
+    const dy=e.clientY-d.startY;
+    if(!d.active){
+      if(Math.abs(dy)<4)return;
+      d.active=true;
+      d.row.classList.add("dragging");
+      d.rows.forEach(el=>{if(el!==d.row)el.classList.add("shift");});
+      document.body.classList.add("dragging-active");
+      if(navigator.vibrate)navigator.vibrate(8);
+    }
+    e.preventDefault();
+    const dragH=d.rects[d.from].height;
+    const centerY=d.rects[d.from].top+dragH/2+dy;
+    let target=0;
+    d.rects.forEach((r,i)=>{if(i!==d.from&&r.top+r.height/2<centerY)target++;});
+    d.target=Math.max(d.lo,Math.min(d.hi,target));
+    d.row.style.transform=`translateY(${dy}px) scale(1.01)`;
+    d.rows.forEach((el,i)=>{
+      if(i===d.from)return;
+      const shift=(d.from<i&&i<=d.target)?-dragH:(d.target<=i&&i<d.from)?dragH:0;
+      el.style.transform=shift?`translateY(${shift}px)`:"";
+    });
+  },{passive:false});
+  const end=(e,cancelled)=>{
+    const d=peopleDrag;
+    if(!d||(e&&e.pointerId!==d.pointerId))return;
+    peopleDrag=null;
+    document.body.classList.remove("dragging-active");
+    d.rows.forEach(el=>{el.style.transform="";el.classList.remove("dragging","shift");});
+    if(cancelled||!d.active||d.target===d.from){if(d.active)renderPeople();return;}
+    const ids=d.rows.map(el=>el.dataset.person);
+    const[moved]=ids.splice(d.from,1);ids.splice(d.target,0,moved);
+    savePeopleOrder(ids);
+  };
+  list.addEventListener("pointerup",e=>end(e,false));
+  list.addEventListener("pointercancel",e=>end(e,true));
+}
+function movePerson(id,dir){
+  const ids=sortedPeople(data.people).map(p=>p.id);
+  const i=ids.indexOf(id),j=i+dir;
+  if(i<0||j<0||j>=ids.length)return;
+  const a=personById(ids[i]),b=personById(ids[j]);
+  if(!!a.pinned!==!!b.pinned){toast(a.pinned?"置顶区到头了，取消置顶才能往下移":"普通区到头了，置顶才能排到最前");return;}
+  [ids[i],ids[j]]=[ids[j],ids[i]];
+  savePeopleOrder(ids);
+}
+async function savePeopleOrder(ids){
+  // 先本地生效立刻重排，再走 409 安全写入
+  const orderMap=new Map(ids.map((id,i)=>[id,i]));
+  data.people.forEach(p=>{if(orderMap.has(p.id))p.order=orderMap.get(p.id);});
+  cacheLocal();render();
+  await act("reorder people",d=>{
+    let changed=false;
+    d.people.forEach(p=>{if(orderMap.has(p.id)&&p.order!==orderMap.get(p.id)){p.order=orderMap.get(p.id);changed=true;}});
+    return changed?d:null;
+  },"顺序保存好了");
 }
 function renderStats(){
   const totalGifts=data.gifts.reduce((s,g)=>s+assignedCount(g),0);
@@ -649,7 +761,7 @@ function assignSheet(giftId){
     <div class="mt">${people.length?people.map(p=>`
       <div class="assign-row">
         <span class="avatar ${p.size}" style="width:38px;height:38px;font-size:16px">${esc(p.name.slice(0,1))}</span>
-        <span style="flex:1;min-width:0"><b>${esc(p.name)}</b> ${sizeBadge(p)}<br><span class="hint" data-sub="${p.id}"></span></span>
+        <span style="flex:1;min-width:0"><b>${esc(p.name)}</b> ${sizeBadge(p)}${pinBadge(p)}<br><span class="hint" data-sub="${p.id}"></span></span>
         <span class="stepper">
           <button data-dec="${p.id}" aria-label="减少">−</button>
           <input data-count="${p.id}" type="number" min="0" inputmode="numeric" pattern="[0-9]*" value="${draft[p.id]}" aria-label="${esc(p.name)}的份数">
@@ -713,6 +825,9 @@ function personSheet(id){
         <button data-size="big" class="${p.size==="big"?"on":""}">大份</button>
         <button data-size="small" class="${p.size==="small"?"on":""}">小份</button></div></div>
     </div>
+    <div class="field"><label>置顶（排在所有列表最前）</label><div class="seg" id="psPin">
+      <button data-pin="1" class="${p.pinned?"on":""}">📌 置顶</button>
+      <button data-pin="0" class="${p.pinned?"":"on"}">不置顶</button></div></div>
     <div class="field"><label>喜好 / 忌口 / 备注</label><textarea id="psNote" placeholder="如：不喝酒、喜欢茶、尺码 M…">${esc(p.note||"")}</textarea></div>
     <button class="primary" id="psSave" style="width:100%">保存</button>
     <div class="field mt"><label>历史送礼记录</label>
@@ -721,7 +836,11 @@ function personSheet(id){
       <div class="note">${trip.date?esc(trip.date)+" · ":""}${items.map(({gift,count})=>esc(gift.name)+(count>1?"×"+count:"")).join("、")}</div>
       </div></div>`).join(""):'<p class="hint">还没有送过。</p>'}</div>
     <button class="danger mt" id="psDelete" style="width:100%">删除这个人</button>`);
-  let size=p.size;
+  let size=p.size,pinned=!!p.pinned;
+  document.querySelectorAll("#psPin button").forEach(b=>b.onclick=()=>{
+    pinned=b.dataset.pin==="1";
+    document.querySelectorAll("#psPin button").forEach(x=>x.classList.toggle("on",x===b));
+  });
   document.querySelectorAll("#psSize button").forEach(b=>b.onclick=()=>{
     size=b.dataset.size;
     document.querySelectorAll("#psSize button").forEach(x=>x.classList.toggle("on",x===b));
@@ -729,7 +848,7 @@ function personSheet(id){
   $("psSave").onclick=async()=>{
     const name=$("psName").value.trim();if(!name){toast("名字不能为空");return;}
     await act("edit person",d=>{const pp=d.people.find(x=>x.id===id);if(!pp)return null;
-      pp.name=name;pp.group=$("psGroup").value;pp.size=size;pp.note=$("psNote").value.trim();return d;},"已保存");
+      pp.name=name;pp.group=$("psGroup").value;pp.size=size;pp.pinned=pinned;pp.note=$("psNote").value.trim();return d;},"已保存");
     closeSheet();
   };
   $("psDelete").onclick=async()=>{
@@ -779,19 +898,17 @@ function tripSheet(){
 function pickPeopleSheet(){
   const trip=curTrip();if(!trip){toast("先新建一次行程");return;}
   const sel=new Set(trip.peopleIds);
-  let html=`<h3>这次给谁带？</h3><p class="hint">勾选的人会计入大份 / 小份推荐份数。</p>
-    <div class="pick-tools"><button class="ghost" id="pickAll">全选</button><button class="ghost" id="pickNone">全不选</button><div id="pickSummary"></div></div><div class="mt">`;
-  GROUPS.forEach(gr=>{
-    const ps=sortedPeople(data.people.filter(p=>p.group===gr));
-    if(!ps.length)return;
-    html+=`<div class="group-head"><div class="group-title">${gr}</div>
-      <div class="gacts"><button data-gall="${gr}">全选</button><button data-gnone="${gr}">全不选</button></div></div>`+ps.map(p=>`
+  const people=sortedPeople(data.people);
+  const groupsPresent=GROUPS.filter(gr=>data.people.some(p=>p.group===gr));
+  let html=`<h3>这次给谁带？</h3><p class="hint">勾选的人会计入大份 / 小份推荐份数。置顶的人排最前，顺序在「人物」页拖拽调整。</p>
+    <div class="pick-tools"><button class="ghost" id="pickAll">全选</button><button class="ghost" id="pickNone">全不选</button><div id="pickSummary"></div></div>
+    <div class="group-chips">${groupsPresent.map(gr=>`<button data-gtoggle="${gr}">${gr}</button>`).join("")}</div><div class="mt">`;
+  html+=people.map(p=>`
       <button class="pick-row" data-toggle="${p.id}">
         <span class="sel-dot ${sel.has(p.id)?"on":""}">✓</span>
         <span class="avatar ${p.size}" style="width:38px;height:38px;font-size:16px">${esc(p.name.slice(0,1))}</span>
-        <span style="flex:1;min-width:0"><b>${esc(p.name)}</b> ${sizeBadge(p)}</span>
+        <span style="flex:1;min-width:0"><b>${esc(p.name)}</b> ${sizeBadge(p)}${pinBadge(p)} <span class="badge group">${esc(p.group)}</span></span>
       </button>`).join("");
-  });
   html+=`</div><button class="primary mt" id="pickDone" style="width:100%">完成</button>`;
   openSheet(html);
   const refresh=()=>{
@@ -808,10 +925,11 @@ function pickPeopleSheet(){
   });
   $("pickAll").onclick=()=>{data.people.forEach(p=>sel.add(p.id));refresh();};
   $("pickNone").onclick=()=>{sel.clear();refresh();};
-  document.querySelectorAll("[data-gall]").forEach(b=>b.onclick=()=>{
-    data.people.filter(p=>p.group===b.dataset.gall).forEach(p=>sel.add(p.id));refresh();});
-  document.querySelectorAll("[data-gnone]").forEach(b=>b.onclick=()=>{
-    data.people.filter(p=>p.group===b.dataset.gnone).forEach(p=>sel.delete(p.id));refresh();});
+  document.querySelectorAll("[data-gtoggle]").forEach(b=>b.onclick=()=>{
+    const members=data.people.filter(p=>p.group===b.dataset.gtoggle);
+    const allOn=members.every(p=>sel.has(p.id));
+    members.forEach(p=>allOn?sel.delete(p.id):sel.add(p.id));
+    refresh();});
   refresh();
   $("pickDone").onclick=async()=>{
     await act("pick people",d=>{const t=d.trips.find(x=>x.id===trip.id);if(!t)return null;
@@ -829,9 +947,9 @@ document.querySelectorAll("#personSizeSeg button").forEach(b=>b.onclick=()=>{
 $("personGroup").innerHTML=GROUPS.map(g=>`<option>${g}</option>`).join("");
 $("addPersonBtn").onclick=async()=>{
   const name=$("personName").value.trim();if(!name){toast("先填名字");return;}
-  const person={id:newId(),name,group:$("personGroup").value,size:newPersonSize,note:"",createdAt:Date.now()};
+  const person={id:newId(),name,group:$("personGroup").value,size:newPersonSize,note:"",pinned:false,order:0,createdAt:Date.now()};
   $("personName").value="";
-  await act("add person",d=>{d.people.push(person);return d;},`已添加 ${name}（${newPersonSize==="big"?"大份":"小份"}）`);
+  await act("add person",d=>{person.order=d.people.reduce((m,p)=>Math.max(m,(p.order??-1)+1),0);d.people.push(person);return d;},`已添加 ${name}（${newPersonSize==="big"?"大份":"小份"}）`);
 };
 $("personName").addEventListener("keydown",e=>{if(e.key==="Enter")$("addPersonBtn").click();});
 $("seedBtn").onclick=async()=>{
@@ -841,7 +959,7 @@ $("seedBtn").onclick=async()=>{
     ["大哥","家里","small"],["二哥","家里","small"],
     ["嘉杰","南京","small"],["晓灵","南京","small"],["子涵","南京","small"],["黄晨","南京","small"],
     ["高老师","上海","big"],
-  ].map(([name,group,size],i)=>({id:newId()+i,name,group,size,note:"",createdAt:Date.now()+i}));
+  ].map(([name,group,size],i)=>({id:newId()+i,name,group,size,note:"",pinned:false,order:i,createdAt:Date.now()+i}));
   await act("seed people",d=>{if(d.people.length)return null;d.people=seed;return d;},"名单导入好了，点人可改名和大小份");
 };
 $("newTripBtn").onclick=tripSheet;
@@ -863,15 +981,11 @@ $("exportBtn").onclick=async()=>{
   const trip=curTrip();if(!trip){toast("先新建一次行程");return;}
   const people=sortedPeople(trip.peopleIds.map(personById).filter(Boolean));
   let md=`# 伴手礼清单 · ${trip.name}${trip.date?"（"+trip.date+"）":""}\n\n`;
-  GROUPS.forEach(gr=>{
-    const ps=people.filter(p=>p.group===gr);if(!ps.length)return;
-    md+=`## ${gr}\n`;
-    ps.forEach(p=>{
-      const items=giftsForPerson(trip.id,p.id);
-      md+=`- [${trip.given[p.id]?"x":" "}] ${p.name}（${p.size==="big"?"大份":"小份"}）：${items.length?items.map(({gift,count})=>gift.name+(count>1?"×"+count:"")).join("、"):"（还没分到）"}\n`;
-    });
-    md+="\n";
+  people.forEach(p=>{
+    const items=giftsForPerson(trip.id,p.id);
+    md+=`- [${trip.given[p.id]?"x":" "}] ${p.pinned?"📌 ":""}${p.name}（${p.group}·${p.size==="big"?"大份":"小份"}）：${items.length?items.map(({gift,count})=>gift.name+(count>1?"×"+count:"")).join("、"):"（还没分到）"}\n`;
   });
+  md+="\n";
   const unassigned=giftsOfTrip(trip.id).filter(g=>remaining(g)>0);
   if(unassigned.length)md+=`## 还没分完\n`+unassigned.map(g=>`- ${g.name} 剩 ${remaining(g)} 件`).join("\n")+"\n";
   try{await navigator.clipboard.writeText(md);toast("清单已复制，粘到备忘录照着打包");}

@@ -28,7 +28,7 @@
 @media (prefers-color-scheme:dark){
   :root{
     --paper:#171512;--paper2:#1d1a16;--card:#211e1a;--card2:#26221d;
-    --ink:#ece4d4;--ink2:#b8ae9c;--muted:#7e7666;--line:#35302a;--line2:#2c2822;
+    --ink:#ece4d4;--ink2:#c2b8a6;--muted:#9d9482;--line:#35302a;--line2:#2c2822;
     --accent:#d96a55;--accent-deep:#e07a63;--accent-soft:#38241f;--accent-glow:rgba(217,106,85,.16);
     --gold:#d9a84e;--gold-soft:#38301e;--green:#8fbf9a;--green-soft:#22301f;
     --glass:rgba(33,30,26,.72);--glass-line:rgba(255,255,255,.12);
@@ -68,7 +68,15 @@ button.ghost{background:transparent;border:1px solid var(--line);color:var(--ink
 button.small{padding:7px 13px;font-size:13.5px;border-radius:10px}
 button.danger{background:transparent;color:var(--accent);border:1px solid var(--accent-soft)}
 .row{display:flex;gap:10px;align-items:center}
-.row>*{flex:1}.row>.fix{flex:none}
+.row>*{flex:1;min-width:0}.row>.fix{flex:none}
+button{white-space:nowrap}
+.seg button{min-width:0;white-space:nowrap}
+@media(max-width:430px){
+  body{padding-left:13px;padding-right:13px}
+  .card{padding:16px 14px}
+  .bar-row .bl{width:58px}.bar-row .bv{width:44px}
+  .reco{gap:9px}.reco .box{padding:13px 8px}.reco .num{font-size:32px}
+}
 .mt{margin-top:12px}.hidden{display:none!important}
 #status{font-size:13px;color:var(--muted);min-height:18px;margin:0 2px 10px}
 #status.err{color:var(--accent)}
@@ -123,13 +131,15 @@ button.danger{background:transparent;color:var(--accent);border:1px solid var(--
 .drop-target{transition:border-color .15s,background .15s,transform .15s;border-radius:14px}
 .drop-target.hot{border-color:var(--accent)!important;background:var(--accent-soft);transform:scale(1.015)}
 /* 底部胶囊导航 */
-nav#tabbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));
+nav#tabbar{position:fixed;left:16px;right:16px;margin:0 auto;max-width:560px;
+  bottom:calc(12px + env(safe-area-inset-bottom));
   z-index:90;display:flex;gap:2px;padding:6px;border-radius:999px;background:var(--glass);
   backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);
-  border:1px solid var(--glass-line);box-shadow:0 12px 36px -10px rgba(60,40,20,.4);max-width:calc(100vw - 24px)}
-nav#tabbar button{position:relative;background:transparent;padding:9px 17px;border-radius:999px;font-size:14px;
-  color:var(--ink2);display:flex;flex-direction:column;align-items:center;gap:1px;line-height:1.15;z-index:1}
-nav#tabbar button .ico{font-family:var(--serif);font-size:16px;font-weight:700}
+  border:1px solid var(--glass-line);box-shadow:0 12px 36px -10px rgba(60,40,20,.4)}
+nav#tabbar button{position:relative;flex:1 1 0;min-width:0;background:transparent;padding:7px 4px 6px;border-radius:999px;
+  color:var(--ink2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1.15;z-index:1;white-space:nowrap}
+nav#tabbar button .ico{font-family:var(--serif);font-size:17px;font-weight:700;line-height:1.1;white-space:nowrap}
+nav#tabbar button .lbl{font-size:11px;line-height:1.2;letter-spacing:.02em;white-space:nowrap}
 nav#tabbar button.on{color:var(--accent-deep);font-weight:700}
 #tabPill{position:absolute;top:6px;bottom:6px;border-radius:999px;background:var(--accent-soft);
   box-shadow:inset 0 1px 0 var(--glass-line);transition:left .42s cubic-bezier(.34,1.4,.4,1),width .42s cubic-bezier(.34,1.4,.4,1);z-index:0}
@@ -273,10 +283,10 @@ nav#tabbar button.on{color:var(--accent-deep);font-weight:700}
 
 <nav id="tabbar" class="hidden">
   <div id="tabPill"></div>
-  <button data-page="trip"><span class="ico">行</span>行程</button>
-  <button data-page="gifts"><span class="ico">礼</span>礼物池</button>
-  <button data-page="people"><span class="ico">人</span>人物</button>
-  <button data-page="stats"><span class="ico">计</span>统计</button>
+  <button data-page="trip"><span class="ico">行</span><span class="lbl">行程</span></button>
+  <button data-page="gifts"><span class="ico">礼</span><span class="lbl">礼物池</span></button>
+  <button data-page="people"><span class="ico">人</span><span class="lbl">人物</span></button>
+  <button data-page="stats"><span class="ico">计</span><span class="lbl">统计</span></button>
 </nav>
 
 <div id="sheetWrap"><div id="sheetMask"></div><div id="sheet"><div class="grab"></div><div id="sheetBody"></div></div></div>
@@ -284,7 +294,7 @@ nav#tabbar button.on{color:var(--accent-deep);font-weight:700}
 <button id="backToTop" aria-label="回到顶部">↑</button>
 
 <script>
-const BUILD_VERSION="20261215.0300";
+const BUILD_VERSION="20261215.0400";
 let updateShown=false;
 async function checkForUpdate(){try{
   const r=await fetch("version.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;

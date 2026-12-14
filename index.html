@@ -117,6 +117,13 @@ button{white-space:nowrap}
 .sel-dot{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;color:transparent;font-size:13px;margin-top:7px;background:transparent;padding:0}
 .sel-dot.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .group-title{font-family:var(--serif);font-size:15px;letter-spacing:.2em;color:var(--ink2);margin:16px 2px 4px}
+.group-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:16px 2px 4px}
+.group-head .group-title{margin:0}
+.group-head .gacts{display:flex;gap:6px;flex:none}
+.group-head .gacts button{padding:4px 11px;font-size:12.5px;border-radius:999px;background:var(--line2);color:var(--ink2);white-space:nowrap}
+.pick-tools{display:flex;gap:8px;align-items:center;margin-top:12px}
+.pick-tools button{flex:none;padding:8px 16px;font-size:13.5px;border-radius:999px;white-space:nowrap}
+#pickSummary{flex:1;min-width:0;text-align:right;font-size:13px;color:var(--ink2);line-height:1.5}
 .group-title:first-child{margin-top:2px}
 /* 礼物池 */
 .gift-card{border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:11px;background:var(--card);
@@ -294,7 +301,7 @@ nav#tabbar button.on{color:var(--accent-deep);font-weight:700}
 <button id="backToTop" aria-label="回到顶部">↑</button>
 
 <script>
-const BUILD_VERSION="20261215.0400";
+const BUILD_VERSION="20261215.0410";
 let updateShown=false;
 async function checkForUpdate(){try{
   const r=await fetch("version.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;
@@ -730,24 +737,40 @@ function tripSheet(){
 function pickPeopleSheet(){
   const trip=curTrip();if(!trip){toast("先新建一次行程");return;}
   const sel=new Set(trip.peopleIds);
-  let html=`<h3>这次给谁带？</h3><p class="hint">勾选的人会计入大份 / 小份推荐份数。</p><div class="mt">`;
+  let html=`<h3>这次给谁带？</h3><p class="hint">勾选的人会计入大份 / 小份推荐份数。</p>
+    <div class="pick-tools"><button class="ghost" id="pickAll">全选</button><button class="ghost" id="pickNone">全不选</button><div id="pickSummary"></div></div><div class="mt">`;
   GROUPS.forEach(gr=>{
     const ps=sortedPeople(data.people.filter(p=>p.group===gr));
     if(!ps.length)return;
-    html+=`<div class="group-title">${gr}</div>`+ps.map(p=>`
+    html+=`<div class="group-head"><div class="group-title">${gr}</div>
+      <div class="gacts"><button data-gall="${gr}">全选</button><button data-gnone="${gr}">全不选</button></div></div>`+ps.map(p=>`
       <button class="pick-row" data-toggle="${p.id}">
         <span class="sel-dot ${sel.has(p.id)?"on":""}">✓</span>
         <span class="avatar ${p.size}" style="width:38px;height:38px;font-size:16px">${esc(p.name.slice(0,1))}</span>
-        <span style="flex:1"><b>${esc(p.name)}</b> ${sizeBadge(p)}</span>
+        <span style="flex:1;min-width:0"><b>${esc(p.name)}</b> ${sizeBadge(p)}</span>
       </button>`).join("");
   });
   html+=`</div><button class="primary mt" id="pickDone" style="width:100%">完成</button>`;
   openSheet(html);
+  const refresh=()=>{
+    document.querySelectorAll("[data-toggle]").forEach(b=>
+      b.querySelector(".sel-dot").classList.toggle("on",sel.has(b.dataset.toggle)));
+    const chosen=data.people.filter(p=>sel.has(p.id));
+    const big=chosen.filter(p=>p.size==="big").length,small=chosen.length-big;
+    $("pickSummary").innerHTML=`已选 <b>${chosen.length}</b> 人 · 大份 <b>${big}</b> 份 · 小份 <b>${small}</b> 份`;
+  };
   document.querySelectorAll("[data-toggle]").forEach(b=>b.onclick=()=>{
-    const id=b.dataset.toggle,dot=b.querySelector(".sel-dot");
-    if(sel.has(id)){sel.delete(id);dot.classList.remove("on");}
-    else{sel.add(id);dot.classList.add("on");}
+    const id=b.dataset.toggle;
+    if(sel.has(id))sel.delete(id);else sel.add(id);
+    refresh();
   });
+  $("pickAll").onclick=()=>{data.people.forEach(p=>sel.add(p.id));refresh();};
+  $("pickNone").onclick=()=>{sel.clear();refresh();};
+  document.querySelectorAll("[data-gall]").forEach(b=>b.onclick=()=>{
+    data.people.filter(p=>p.group===b.dataset.gall).forEach(p=>sel.add(p.id));refresh();});
+  document.querySelectorAll("[data-gnone]").forEach(b=>b.onclick=()=>{
+    data.people.filter(p=>p.group===b.dataset.gnone).forEach(p=>sel.delete(p.id));refresh();});
+  refresh();
   $("pickDone").onclick=async()=>{
     await act("pick people",d=>{const t=d.trips.find(x=>x.id===trip.id);if(!t)return null;
       t.peopleIds=[...sel];return d;},`这次给 ${sel.size} 人带`);
